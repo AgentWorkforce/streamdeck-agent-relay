@@ -7,6 +7,7 @@ import { logo } from './logos.js';
 import { FONT, clean, wrap } from './text.js';
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const DARK = '#0b0e13';
 const LIGHT = { text: '#ffffff', soft: '#dbe3ee', mark: DARK };
 const BLUE = { ...LIGHT, back: '#0a2136', front: '#58b9ff' };
@@ -14,13 +15,18 @@ const GREEN = { ...LIGHT, back: '#0a2a1e', front: '#5ee6a0' };
 const RED = { ...LIGHT, back: '#3d0c14', front: '#ff6b70' };
 const GREY = { ...LIGHT, back: '#161b24', front: '#a9b6ca' };
 /** For whatever waits for the person: the only keys that are not dark. */
-const COPPER = { back: '#74452a', front: '#ff9a52', text: '#ffffff', soft: '#ffdcc2', mark: '#33190a', large: true, pulses: true };
+const COPPER = { back: '#74452a', front: '#ff9a52', text: '#ffffff', soft: '#ffdcc2', mark: '#33190a', large: true };
+/** It stopped in the middle of its work and cannot go on alone. */
+const BLOCKED = { ...COPPER, pulses: true };
 const EMPTY = '#3c4758';
 
 const line = (path, width = 9) => (color) =>
   `<path d="${path}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
 const dot = (y, r) => (color) => `<circle cx="0" cy="${y}" r="${r}" fill="${color}"/>`;
 const both = (a, b) => (color) => a(color) + b(color);
+/** A speech bubble: the agent has finished its turn, so the next word is the person's. */
+const bubble = (color) =>
+  `<path d="M-12 -18H12A8 8 0 0 1 20 -10V4A8 8 0 0 1 12 12H1L-10 21V12H-12A8 8 0 0 1 -20 4V-10A8 8 0 0 1 -12 -18Z" fill="${color}"/>`;
 
 /** Each state has its own mark as well as a color. They are drawn around 0,0 and 48 high. */
 const LOOKS = {
@@ -35,17 +41,21 @@ const LOOKS = {
       (color) => `<path d="M0 -12A12 12 0 0 1 0 12Z" fill="${color}"/>`
     ),
   },
-  Approval: { ...COPPER, badge: both(line('M0 -19V4', 11), dot(19, 6.5)) },
-  'Needs input': { ...COPPER, badge: line('M-18 -13L-4 0L-18 13M3 15H19', 8) },
-  Question: { ...COPPER, badge: both(line('M-11 -9A11.5 11.5 0 1 1 5 1.5Q0 4 0 7', 8.5), dot(20, 5.8)) },
-  Idle: { ...GREY, badge: line('M-8 -13V13M8 -13V13') },
+  Approval: { ...BLOCKED, badge: both(line('M0 -19V4', 11), dot(19, 6.5)) },
+  'Needs input': { ...BLOCKED, badge: line('M-18 -13L-4 0L-18 13M3 15H19', 8) },
+  Question: { ...BLOCKED, badge: both(line('M-11 -9A11.5 11.5 0 1 1 5 1.5Q0 4 0 7', 8.5), dot(20, 5.8)) },
+  // Relay cannot tell whether a finished turn ended with a question, so any may have.
+  'Your turn': { ...COPPER, badge: bubble },
+  Idle: { ...GREY, badge: bubble },
   Done: { ...GREEN, badge: line('M-17 1L-5 13L17 -12') },
   Failed: { ...RED, badge: line('M-13 -13L13 13M13 -13L-13 13') },
   Interrupted: { ...RED, badge: (color) => `<rect x="-14" y="-14" width="28" height="28" rx="4" fill="${color}"/>` },
   Unknown: { ...GREY, badge: line('M-13 0H13') },
 };
 
-const lookOf = (row) => LOOKS[row.question ? 'Question' : row.status];
+/** The person's turn, until they open the session or an hour has passed. */
+const isTheirTurn = (row, now) => row.status === 'Idle' && !row.seen && now - row.updated < HOUR;
+const lookOf = (row, now) => LOOKS[row.question ? 'Question' : isTheirTurn(row, now) ? 'Your turn' : row.status];
 
 /** Whether the picture changes with every step. */
 export const moves = (row) => Boolean(lookOf(row).moves || lookOf(row).pulses);
@@ -100,7 +110,7 @@ const initials = (tool, size, covered) =>
   });
 
 function session({ row, badge, notice, now, step }) {
-  const look = lookOf(row);
+  const look = lookOf(row, now);
   const size = look.badge ? 56 : 62;
   // Without a time of its own, a session would look decades old.
   const age = row.updated > 0 ? Math.max(0, now - row.updated) : undefined;
@@ -151,7 +161,7 @@ function free(waiting, badge) {
 
 /**
  * @param {object} button
- * @param {ReturnType<import('./sessions.js').rows>[number]} [button.row] The session, if any
+ * @param {ReturnType<import('./sessions.js').rows>[number]} [button.row] The session, if any; `seen` when the person has opened it since its last turn
  * @param {string} [button.badge] A short note in the corner, in place of the time
  * @param {string} [button.notice] Shown for a moment in place of the title
  * @param {string} [button.waiting] Why there are no sessions yet

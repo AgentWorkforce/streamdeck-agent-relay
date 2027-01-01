@@ -23,7 +23,7 @@ const session = (n, state = 'working', more = {}) => ({
   work_status: state && { state, stale: false, source: 'test', observed_at_ms: n, revision: 1 },
   ...more,
 });
-const BACK = { working: /fill="#0a2136"/, needsYou: /fill="#74452a"/, unknown: /fill="#161b24"/ };
+const BACK = { working: /fill="#0a2136"/, needsYou: /fill="#74452a"/, quiet: /fill="#161b24"/, unknown: /fill="#161b24"/ };
 const list = (...numbers) => numbers.map((n) => session(n));
 
 /** A watcher like the SDK's, driven by the test, and a deck of two rows of four. */
@@ -187,6 +187,28 @@ test('only sessions that work or need the person move, and every state looks dif
   assert.equal(new Set([...states.map((state) => plain(draw(state))), plain(draw('idle', { question: true }))]).size, 10);
   for (const image of [draw('waiting_for_approval'), draw('needs_input'), draw('working', { question: true })])
     assert.match(image, BACK.needsYou);
+});
+
+test('a finished turn is the person\'s for an hour, or until they open the session', async () => {
+  assert.match(draw('idle', { minutes: 59 }), BACK.needsYou);
+  assert.match(draw('idle', { minutes: 60 }), BACK.quiet);
+  const d = await setup();
+  const now = (state) => [session(1, state, { updated_at_ms: Date.now() })];
+  d.core('connected');
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.needsYou);
+  await sleep(460);
+  d.refusal = 'No window';
+  await d.deck.event({ event: 'keyDown', context: '1,0' });
+  assert.match(d.image('1,0'), BACK.needsYou, 'it did not open');
+  d.refusal = undefined;
+  await d.deck.event({ event: 'keyDown', context: '1,0' });
+  assert.match(d.image('1,0'), BACK.quiet);
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.quiet);
+  d.list(now('working'));
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.needsYou, 'another turn');
 });
 
 test('a working button is sent again as its light moves; the others are not', async () => {

@@ -2,7 +2,7 @@
 import { Board, readingOrder } from './board.js';
 import { card, moves } from './card.js';
 import { navigate as bringToFront } from './navigate.js';
-import { rows } from './sessions.js';
+import { keyOf, rows } from './sessions.js';
 
 const NOTICE_MS = 2_600;
 /** A button whose session just changed ignores presses meant for the last one. */
@@ -21,11 +21,13 @@ const TIME_MS = 10_000;
  * @param {(boards: Record<string, Record<string, string>>) => void} options.save
  * @param {typeof bringToFront} [options.navigate]
  */
-export function createDeck({ watcher, send, save, navigate = bringToFront }) {
+export function createDeck({ watcher, send, save, navigate: open = bringToFront }) {
   /** Buttons shown now, by Stream Deck context. */
   const buttons = new Map();
   /** One board for each Stream Deck. */
   const boards = new Map();
+  /** Sessions the person has opened since their last turn. */
+  const seen = new Set();
   let restored = false;
   let pageTimer;
   let saved = '';
@@ -36,6 +38,7 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     if (!restored) return;
     const connected = watcher.core.state === 'connected';
     const current = rows(watcher.sessions ?? [], isShown);
+    for (const { key, status } of current) if (status !== 'Idle' && status !== 'Unknown') seen.delete(key);
     // Keep every button while Relay is away, but claim nothing about its state.
     const known = new Map(
       current.map((row) => [row.key, connected ? row : { ...row, status: 'Unknown', question: false }])
@@ -69,7 +72,7 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     }
     const last = places.at(-1) === button.place;
     button.content = {
-      row,
+      row: row && { ...row, seen: seen.has(row.key) },
       badge: !last ? '' : !connected ? '!' : board.waiting.length ? `+${Math.min(board.waiting.length, 99)}` : '',
       notice: button.notice,
       waiting: waiting(),
@@ -95,6 +98,15 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     if (text === saved) return;
     saved = text;
     save(all);
+  }
+
+  async function navigate(target, where) {
+    const refusal = await open(target, where);
+    if (!refusal) {
+      seen.add(keyOf(target));
+      update();
+    }
+    return refusal;
   }
 
   async function press(button) {

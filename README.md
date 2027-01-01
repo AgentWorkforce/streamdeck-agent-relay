@@ -31,18 +31,19 @@ without a title.
 | ---------------------------- | ----------------------------------------------------- |
 | Blue, a light runs around it | Working                                               |
 | The same, with a half circle | In progress; it may be waiting for something          |
-| Orange, **!**                | **Needs you:** an approval                            |
-| Orange, **>_**               | **Needs you:** your input                             |
-| Orange, **?**                | **Needs you:** it asked you a question                |
-| Grey, pause                  | Idle                                                  |
+| Orange and pulsing, **!**    | **Needs you:** an approval                            |
+| Orange and pulsing, **>_**   | **Needs you:** your input                             |
+| Orange and pulsing, **?**    | **Needs you:** it asked you a question                |
+| Orange, speech bubble        | **Your turn:** it finished its turn, maybe with a question |
+| Grey, speech bubble          | The same, but you opened it here or an hour has passed |
 | Green, check mark            | Done                                                  |
 | Red, cross                   | Failed                                                |
 | Red, square                  | Interrupted                                           |
 | Grey, dash                   | Unknown                                               |
 
 - **The edge is a clock** unless the session is working: one part lights up for every five
-  minutes since the last update, and all twelve after an hour. On an orange button it also
-  pulses softly.
+  minutes since the last update, and all twelve after an hour. It pulses softly when
+  the agent cannot go on without you.
 - **An outlined square**: a free button. Before the first list of sessions it says
   **STARTING**, **INSTALLING** (the download) or **NO RELAY** (the sessions cannot be
   read; the plugin keeps trying).
