@@ -1,0 +1,7 @@
+node_modules/
+dist/
+*.streamDeckPlugin
+com.agentrelay.sessions.sdPlugin/bin/
+com.agentrelay.sessions.sdPlugin/node_modules/
+com.agentrelay.sessions.sdPlugin/package.json
+com.agentrelay.sessions.sdPlugin/LICENSE

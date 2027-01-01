@@ -1,0 +1,45 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.agentrelay.sessions",
+  "Name": "Agent Relay Sessions",
+  "Version": "0.1.0.0",
+  "Author": "Agent Relay",
+  "Description": "See what your coding agents are doing, one button for each session, and press to open one.",
+  "URL": "https://github.com/AgentWorkforce/streamdeck-agent-relay",
+  "Icon": "imgs/plugin",
+  "Category": "Agent Relay Sessions",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "Nodejs": {
+    "Version": "24"
+  },
+  "SDKVersion": 2,
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Actions": [
+    {
+      "UUID": "com.agentrelay.sessions.session",
+      "Name": "Agent Session",
+      "Icon": "imgs/action",
+      "Tooltip": "One coding agent session. Add as many as you want to see at once.",
+      "States": [
+        {
+          "Image": "imgs/key",
+          "ShowTitle": false
+        }
+      ],
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": false,
+      "UserTitleEnabled": false
+    }
+  ]
+}

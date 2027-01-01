@@ -1,0 +1,148 @@
+// Keeps the buttons of every connected Stream Deck up to date.
+import { Board, readingOrder } from './board.js';
+import { card } from './card.js';
+import { navigate as bringToFront } from './navigate.js';
+import { rows } from './sessions.js';
+
+const NOTICE_MS = 2_600;
+/** A button whose session just changed ignores presses meant for the last one. */
+const SETTLE_MS = 450;
+/** Buttons come and go one by one when a page opens. */
+const PAGE_MS = 60;
+
+/**
+ * @param {object} options
+ * @param {import('@agent-relay/core-bridge').SessionWatcher} options.watcher
+ * @param {(message: object) => void} options.send To the Stream Deck app
+ * @param {(boards: Record<string, Record<string, string>>) => void} options.save
+ * @param {typeof bringToFront} [options.navigate]
+ */
+export function createDeck({ watcher, send, save, navigate = bringToFront }) {
+  /** Buttons shown now, by Stream Deck context. */
+  const buttons = new Map();
+  /** One board for each Stream Deck. */
+  const boards = new Map();
+  let restored = false;
+  let pageTimer;
+  let saved = '';
+
+  const isShown = (key) => [...boards.values()].some((board) => [...board.assigned.values()].includes(key));
+
+  function update() {
+    if (!restored) return;
+    const connected = watcher.core.state === 'connected';
+    const current = rows(watcher.sessions ?? [], isShown);
+    // Keep every button while Relay is away, but claim nothing about its state.
+    const known = new Map(
+      current.map((row) => [row.key, connected ? row : { ...row, status: 'Unknown', question: false }])
+    );
+    for (const device of new Set([...buttons.values()].map((button) => button.device))) {
+      if (!boards.has(device)) boards.set(device, new Board());
+      const own = [...buttons.values()].filter((button) => button.device === device);
+      const board = boards.get(device);
+      // Before the first list, every session would look like it ended.
+      const places = readingOrder(own.map((button) => button.place));
+      if (watcher.sessions) board.update(places, [...known.keys()]);
+      for (const button of own) draw(button, board, places, known, connected);
+    }
+    store();
+  }
+
+  /** Why there are no sessions yet. */
+  function waiting() {
+    if (watcher.sessions) return undefined;
+    const { state } = watcher.core;
+    return state === 'unavailable' ? 'NO RELAY' : state === 'installing' ? 'INSTALLING' : 'STARTING';
+  }
+
+  function draw(button, board, places, known, connected) {
+    const row = known.get(board.assigned.get(button.place));
+    if (button.key !== row?.key) {
+      button.key = row?.key;
+      button.target = row?.target;
+      button.changed = Date.now();
+      button.notice = undefined;
+    }
+    const last = places.at(-1) === button.place;
+    const image = card({
+      row,
+      number: places.indexOf(button.place) + 1,
+      badge: !last ? '' : !connected ? '!' : board.waiting.length ? `+${Math.min(board.waiting.length, 99)}` : '',
+      notice: button.notice,
+      waiting: waiting(),
+    });
+    if (image === button.image) return;
+    button.image = image;
+    send({
+      event: 'setImage',
+      context: button.context,
+      payload: { target: 0, image: `data:image/svg+xml;base64,${Buffer.from(image).toString('base64')}` },
+    });
+  }
+
+  function store() {
+    const all = Object.fromEntries([...boards].map(([device, board]) => [device, Object.fromEntries(board.assigned)]));
+    const text = JSON.stringify(all);
+    if (text === saved) return;
+    saved = text;
+    save(all);
+  }
+
+  async function press(button) {
+    const { key, target } = button;
+    if (!key || button.pressing || Date.now() - button.changed < SETTLE_MS) return;
+    const same = () => buttons.get(button.context) === button && button.key === key;
+    button.pressing = true;
+    try {
+      const plan = await watcher.navigation(target);
+      if (!same()) return;
+      const refusal = await navigate(target, plan);
+      if (!refusal || !same()) return;
+      button.notice = refusal;
+      update();
+      clearTimeout(button.noticeTimer);
+      button.noticeTimer = setTimeout(() => {
+        button.notice = undefined;
+        update();
+      }, NOTICE_MS);
+    } catch {
+      if (same()) send({ event: 'showAlert', context: button.context });
+    } finally {
+      button.pressing = false;
+    }
+  }
+
+  const pageChanged = () => {
+    clearTimeout(pageTimer);
+    pageTimer = setTimeout(update, PAGE_MS);
+  };
+
+  watcher.onSessions(update);
+  watcher.onCore(update);
+
+  return {
+    /** The boards saved last time; nothing is placed before this. */
+    restore(all) {
+      if (restored) return;
+      restored = true;
+      for (const [device, assigned] of Object.entries(all ?? {})) boards.set(device, new Board(assigned));
+      saved = JSON.stringify(all ?? {});
+      update();
+    },
+    /** One event about one of our buttons. */
+    event({ event, context, device, payload }) {
+      if (event === 'willAppear' && payload?.coordinates) {
+        const { row, column } = payload.coordinates;
+        buttons.set(context, { context, device, place: `${row},${column}`, changed: 0 });
+        pageChanged();
+      } else if (event === 'willDisappear') {
+        clearTimeout(buttons.get(context)?.noticeTimer);
+        buttons.delete(context);
+        pageChanged();
+      } else if (event === 'keyDown' && buttons.has(context)) {
+        return press(buttons.get(context));
+      }
+      return undefined;
+    },
+  };
+}

@@ -1,0 +1,27 @@
+{
+  "name": "streamdeck-agent-relay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stream Deck buttons that show your coding agent sessions, from Agent Relay",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentWorkforce/streamdeck-agent-relay.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node scripts/build.js",
+    "validate": "streamdeck validate com.agentrelay.sessions.sdPlugin --no-update-check",
+    "pack": "npm run build && node scripts/pack.js"
+  },
+  "dependencies": {
+    "@agent-relay/core-bridge": "18.28.1"
+  },
+  "devDependencies": {
+    "@elgato/cli": "1.10.8"
+  }
+}
