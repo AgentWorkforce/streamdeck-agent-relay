@@ -41,7 +41,8 @@ without a title.
 | Grey, dash                   | Unknown                                               |
 
 - **The edge is a clock** unless the session is working: one part lights up for every five
-  minutes since the last update, and all twelve after an hour.
+  minutes since the last update, and all twelve after an hour. On an orange button it also
+  pulses softly.
 - **An outlined square**: a free button. Before the first list of sessions it says
   **STARTING**, **INSTALLING** (the download) or **NO RELAY** (the sessions cannot be
   read; the plugin keeps trying).

@@ -9,7 +9,7 @@ const NOTICE_MS = 2_600;
 const SETTLE_MS = 450;
 /** Buttons come and go one by one when a page opens. */
 const PAGE_MS = 60;
-/** How often the light around a working session moves on. */
+/** How often the edge moves on around a session that works or needs the person. */
 const STEP_MS = 500;
 /** How often the times are checked; a button is sent only when its picture changes. */
 const TIME_MS = 10_000;

@@ -14,7 +14,7 @@ const GREEN = { ...LIGHT, back: '#0a2a1e', front: '#5ee6a0' };
 const RED = { ...LIGHT, back: '#3d0c14', front: '#ff6b70' };
 const GREY = { ...LIGHT, back: '#161b24', front: '#a9b6ca' };
 /** For whatever waits for the person: the only keys that are not dark. */
-const COPPER = { back: '#74452a', front: '#ff9a52', text: '#ffffff', soft: '#ffdcc2', mark: '#33190a', large: true };
+const COPPER = { back: '#74452a', front: '#ff9a52', text: '#ffffff', soft: '#ffdcc2', mark: '#33190a', large: true, pulses: true };
 const EMPTY = '#3c4758';
 
 const line = (path, width = 9) => (color) =>
@@ -48,7 +48,7 @@ const LOOKS = {
 const lookOf = (row) => LOOKS[row.question ? 'Question' : row.status];
 
 /** Whether the picture changes with every step. */
-export const moves = (row) => lookOf(row).moves === true;
+export const moves = (row) => Boolean(lookOf(row).moves || lookOf(row).pulses);
 
 const escape = (text) =>
   text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -74,6 +74,12 @@ const edge = (color, brightness) =>
 
 /** A part for every five minutes, all after an hour. */
 const clock = (age) => (i) => (i < Math.ceil(age / (5 * MINUTE)) ? 1 : 0.2);
+/** The clock, slowly a little dimmer and brighter again. Its lit parts always stand out. */
+const PULSE = 8;
+const pulse = (age, step) => {
+  const dimmed = (1 - Math.cos((2 * Math.PI * step) / PULSE)) / 2;
+  return (i) => (clock(age)(i) === 1 ? 1 - 0.35 * dimmed : 0.2 + 0.1 * dimmed).toFixed(2);
+};
 /** A light with a tail, one part further with each step. */
 const light = (step) => (i) => [1, 0.7, 0.45][(((step - i) % PARTS) + PARTS) % PARTS] ?? 0.2;
 
@@ -101,7 +107,7 @@ function session({ row, badge, notice, now, step }) {
   const radius = look.large ? 23 : 20;
   const parts = [
     `<rect width="144" height="144" fill="${look.back}"/>`,
-    edge(look.front, look.moves ? light(step) : clock(age ?? 0)),
+    edge(look.front, look.moves ? light(step) : look.pulses ? pulse(age ?? 0, step) : clock(age ?? 0)),
     logo(row.target.kind, { x: 17, y: 17, size }) ??
       initials(Array.from(clean(row.tool)).slice(0, 2).join(''), size, look.badge),
   ];
@@ -150,7 +156,7 @@ function free(waiting, badge) {
  * @param {string} [button.notice] Shown for a moment in place of the title
  * @param {string} [button.waiting] Why there are no sessions yet
  * @param {number} [button.now]
- * @param {number} [button.step] Moves the light of a working session
+ * @param {number} [button.step] Moves the light of a working session, and the pulse of one that needs the person
  * @returns {string} An SVG
  */
 export function card({ row, badge = '', notice, waiting, now = Date.now(), step = 0 }) {

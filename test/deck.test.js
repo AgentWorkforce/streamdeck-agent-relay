@@ -171,10 +171,16 @@ test('the edge fills up in an hour, and the time is written out', () => {
   assert.doesNotMatch(card({ row }), />(now|\d+[mhd])</);
 });
 
-test('only working sessions move, and every state looks different', () => {
+test('only sessions that work or need the person move, and every state looks different', () => {
   const moving = (state, more) => draw(state, { step: 1, ...more }) !== draw(state, { step: 2, ...more });
   assert.ok(moving('working') && moving('in_progress'));
-  assert.ok(!moving('idle') && !moving('needs_input') && !moving('working', { question: true }));
+  assert.ok(moving('needs_input') && moving('waiting_for_approval') && moving('idle', { question: true }));
+  assert.ok(!moving('idle') && !moving('done') && !moving('failed') && !moving('x'));
+  assert.equal(draw('needs_input', { step: 0 }), draw('needs_input', { step: 8 }), 'the pulse repeats');
+  for (let step = 0; step < 8; step++) {
+    const [first, second] = [...draw('needs_input', { minutes: 3, step }).matchAll(/stroke-opacity="([\d.]+)"/g)].map((m) => Number(m[1]));
+    assert.ok(first >= 2 * second, 'the time stays readable');
+  }
   const states = ['working', 'in_progress', 'waiting_for_approval', 'needs_input', 'idle', 'done', 'failed', 'interrupted', 'x'];
   // Without colors, too.
   const plain = (image) => image.replace(/#[0-9a-f]{6}/g, '');
