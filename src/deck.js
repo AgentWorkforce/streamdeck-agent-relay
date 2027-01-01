@@ -94,9 +94,9 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     const same = () => buttons.get(button.context) === button && button.key === key;
     button.pressing = true;
     try {
-      const plan = await watcher.navigation(target);
+      const answer = await watcher.surfaces(target);
       if (!same()) return;
-      const refusal = await navigate(target, plan);
+      const refusal = await navigate(target, answer);
       if (!refusal || !same()) return;
       button.notice = refusal;
       update();

@@ -48,7 +48,8 @@ without reporting anything about them, get no button.
 
 ## What a press does
 
-- A chat in the Codex or Claude desktop app opens there.
+- A chat in the Codex or Claude desktop app opens there. So does a session that is not
+  open anywhere when you press, if its app can open it.
 - A Claude session in Apple's Terminal: its tab comes to the front. macOS asks for a
   permission for this: turn on the Stream Deck app in **System Settings > Privacy &
   Security > Accessibility**.
@@ -60,9 +61,14 @@ Otherwise nothing opens, and the button briefly says why:
 | No access                | The Accessibility permission is missing                               |
 | Ambiguous                | More than one Claude session is open in Terminal, or two tabs match    |
 | No match                 | No Terminal tab was found for it, or it runs in another terminal app    |
-| In terminal              | Another agent in a terminal, such as Codex; not supported             |
+| In terminal              | It is in a terminal, or opens only in one; only Claude is supported    |
 | No terminal, No window, No tabs | There is nothing to bring to the front                         |
 | Stale                    | The session changed or ended in the meantime                          |
+| In use                   | It is open in a place the plugin cannot bring to the front            |
+| Ended                    | The agent no longer has the session, or it is archived                |
+| No app                   | No app can open it                                                    |
+| Not installed            | The agent is not installed on this Mac                                |
+| In the cloud, Elsewhere  | It runs in the cloud or on another computer                           |
 | Unavailable              | It could not be opened                                                |
 
 A warning triangle means that Agent Relay did not answer or the app did not open.

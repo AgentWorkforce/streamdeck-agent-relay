@@ -182,11 +182,13 @@ func focus(_ m:Match,_ terminal:NSRunningApplication,_ job:Identity,_ id:String,
 }
 func main() {
     let args=CommandLine.arguments
-    guard args.count==5, ["--check","--focus"].contains(args[1]),UUID(uuidString:args[2]) != nil,
+    guard args.count==6, ["--check","--focus"].contains(args[1]),UUID(uuidString:args[2]) != nil,
           let pid=Int32(args[3]),pid>1,let start=Int64(args[4]),start>0 else {stop("Unavailable")}
     let apps=NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.Terminal")
     let terminal=apps.count==1 ? apps[0].processIdentifier : -1
     let job=verify(args[2],pid,start,terminal)
+    // The terminal Relay saw the process in, when it knows.
+    guard args[5].isEmpty || args[5]=="/dev/"+job.tty else {stop("Stale")}
     guard AXIsProcessTrusted() else {stop("No access")}
     let first=resolve(job)
     guard supported(first) else {stop("Unavailable")}
