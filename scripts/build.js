@@ -13,6 +13,7 @@ fs.mkdirSync(bin);
 for (const name of fs.readdirSync(path.join(root, 'src'))) {
   if (name.endsWith('.js')) fs.copyFileSync(path.join(root, 'src', name), path.join(bin, name));
 }
+fs.cpSync(path.join(root, 'src/logos'), path.join(bin, 'logos'), { recursive: true });
 
 // As its own package, not bundled: it downloads the Relay release its own package.json names.
 const sdk = 'node_modules/@agent-relay/core-bridge';

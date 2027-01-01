@@ -1,14 +1,18 @@
 // Keeps the buttons of every connected Stream Deck up to date.
 import { Board, readingOrder } from './board.js';
-import { card } from './card.js';
+import { card, moves } from './card.js';
 import { navigate as bringToFront } from './navigate.js';
-import { rows } from './sessions.js';
+import { keyOf, rows } from './sessions.js';
 
 const NOTICE_MS = 2_600;
 /** A button whose session just changed ignores presses meant for the last one. */
 const SETTLE_MS = 450;
 /** Buttons come and go one by one when a page opens. */
 const PAGE_MS = 60;
+/** How often the edge moves on around a session that works or needs the person. */
+const STEP_MS = 500;
+/** How often the times are checked; a button is sent only when its picture changes. */
+const TIME_MS = 10_000;
 
 /**
  * @param {object} options
@@ -17,11 +21,13 @@ const PAGE_MS = 60;
  * @param {(boards: Record<string, Record<string, string>>) => void} options.save
  * @param {typeof bringToFront} [options.navigate]
  */
-export function createDeck({ watcher, send, save, navigate = bringToFront }) {
+export function createDeck({ watcher, send, save, navigate: open = bringToFront }) {
   /** Buttons shown now, by Stream Deck context. */
   const buttons = new Map();
   /** One board for each Stream Deck. */
   const boards = new Map();
+  /** Sessions the person has opened since their last turn. */
+  const seen = new Set();
   let restored = false;
   let pageTimer;
   let saved = '';
@@ -32,6 +38,7 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     if (!restored) return;
     const connected = watcher.core.state === 'connected';
     const current = rows(watcher.sessions ?? [], isShown);
+    for (const { key, status } of current) if (status !== 'Idle' && status !== 'Unknown') seen.delete(key);
     // Keep every button while Relay is away, but claim nothing about its state.
     const known = new Map(
       current.map((row) => [row.key, connected ? row : { ...row, status: 'Unknown', question: false }])
@@ -64,13 +71,18 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
       button.notice = undefined;
     }
     const last = places.at(-1) === button.place;
-    const image = card({
-      row,
-      number: places.indexOf(button.place) + 1,
+    button.content = {
+      row: row && { ...row, seen: seen.has(row.key) },
       badge: !last ? '' : !connected ? '!' : board.waiting.length ? `+${Math.min(board.waiting.length, 99)}` : '',
       notice: button.notice,
       waiting: waiting(),
-    });
+    };
+    paint(button);
+  }
+
+  function paint(button) {
+    if (!button.content) return;
+    const image = card({ ...button.content, step: Math.floor(Date.now() / STEP_MS) });
     if (image === button.image) return;
     button.image = image;
     send({
@@ -86,6 +98,15 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     if (text === saved) return;
     saved = text;
     save(all);
+  }
+
+  async function navigate(target, where) {
+    const refusal = await open(target, where);
+    if (!refusal) {
+      seen.add(keyOf(target));
+      update();
+    }
+    return refusal;
   }
 
   async function press(button) {
@@ -116,6 +137,12 @@ export function createDeck({ watcher, send, save, navigate = bringToFront }) {
     clearTimeout(pageTimer);
     pageTimer = setTimeout(update, PAGE_MS);
   };
+
+  // Neither keeps the plugin running.
+  setInterval(() => {
+    for (const button of buttons.values()) if (button.content?.row && moves(button.content.row)) paint(button);
+  }, STEP_MS).unref();
+  setInterval(() => buttons.forEach(paint), TIME_MS).unref();
 
   watcher.onSessions(update);
   watcher.onCore(update);

@@ -23,25 +23,35 @@ Removing the plugin does not remove the folder; you can delete it yourself.
 
 ## What a button shows
 
-The agent (such as Codex or Claude), the session's title, its project and its state:
+The agent's logo, the session's title, and the time since its last update. An agent without
+a logo gets a tile with its first two letters. The project is shown only for a session
+without a title.
 
-| Color | State                     |
-| ----- | ------------------------- |
-| Blue  | Working, In progress      |
-| Amber | Needs input, Approval     |
-| Green | Idle, Done                |
-| Red   | Failed, Interrupted       |
-| Grey  | Unknown                   |
+| Button                       | State                                                 |
+| ---------------------------- | ----------------------------------------------------- |
+| Blue, a light runs around it | Working                                               |
+| The same, with a half circle | In progress; it may be waiting for something          |
+| Orange and pulsing, **!**    | **Needs you:** an approval                            |
+| Orange and pulsing, **>_**   | **Needs you:** your input                             |
+| Orange and pulsing, **?**    | **Needs you:** it asked you a question                |
+| Orange, speech bubble        | **Your turn:** it finished its turn, maybe with a question |
+| Grey, speech bubble          | The same, but you opened it here or an hour has passed |
+| Green, check mark            | Done                                                  |
+| Red, cross                   | Failed                                                |
+| Red, square                  | Interrupted                                           |
+| Grey, dash                   | Unknown                                               |
 
-- **ASKED YOU** in place of the project: the agent has an open question for you.
-- **SLOT 3** and a dash: a free button. Before the first list of sessions it says
+- **The edge is a clock** unless the session is working: one part lights up for every five
+  minutes since the last update, and all twelve after an hour. It pulses softly when
+  the agent cannot go on without you.
+- **An outlined square**: a free button. Before the first list of sessions it says
   **STARTING**, **INSTALLING** (the download) or **NO RELAY** (the sessions cannot be
   read; the plugin keeps trying).
 - **+2** on the last button: two more sessions have no button.
 - **!** on the last button: the plugin is not connected to Agent Relay. The sessions stay
   where they were, with the state Unknown.
 
-Buttons number themselves from the top left. A session keeps its button until it ends, and
+Sessions are placed from the top left. A session keeps its button until it ends, and
 a free button goes to a session that has none. If you switch to a page with Agent Session
 buttons in other places, the sessions are placed again. Chats that an app has merely loaded,
 without reporting anything about them, get no button.
@@ -92,8 +102,10 @@ npm run pack       # builds, then writes dist/com.agentrelay.sessions.streamDeck
 
 To try your build, double-click the packed file.
 
-`src/plugin.js` talks to the Stream Deck app, and `src/deck.js` keeps the buttons up to
-date. The sessions come only from `watchSessions()` in
+`src/plugin.js` talks to the Stream Deck app, `src/deck.js` keeps the buttons up to date,
+and `src/card.js` draws them. The app draws SVG with Qt, which ignores some of it, such as an
+`<svg>` inside another and lists of fonts, so look at changes in the app and not only in a
+browser. The sessions come only from `watchSessions()` in
 [`@agent-relay/core-bridge`](https://www.npmjs.com/package/@agent-relay/core-bridge). Do not
 bundle that package into one file: it reads its version from its own `package.json` to
 choose which release to download, so the build copies it whole.
@@ -104,4 +116,6 @@ plugin and attaches it to a GitHub release.
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE), except for the logos in `src/logos`. Those are trademarks of their
+owners, used only to show which agent a session belongs to; no endorsement is implied. See
+[their notices](src/logos/LICENSE.txt).

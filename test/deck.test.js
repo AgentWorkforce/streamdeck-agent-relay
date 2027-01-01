@@ -5,10 +5,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Board } from '../src/board.js';
-import { wrap } from '../src/card.js';
+import { card } from '../src/card.js';
 import { createDeck } from '../src/deck.js';
 import { navigate, runOwn } from '../src/navigate.js';
+import { logo } from '../src/logos.js';
 import { rows } from '../src/sessions.js';
+import { wrap } from '../src/text.js';
 
 const session = (n, state = 'working', more = {}) => ({
   target: { kind: 'claude-terminal', id: `s${n}` },
@@ -21,6 +23,7 @@ const session = (n, state = 'working', more = {}) => ({
   work_status: state && { state, stale: false, source: 'test', observed_at_ms: n, revision: 1 },
   ...more,
 });
+const BACK = { working: /fill="#0a2136"/, needsYou: /fill="#74452a"/, quiet: /fill="#161b24"/, unknown: /fill="#161b24"/ };
 const list = (...numbers) => numbers.map((n) => session(n));
 
 /** A watcher like the SDK's, driven by the test, and a deck of two rows of four. */
@@ -97,12 +100,13 @@ test('without Relay every button stays, with an unknown state', async () => {
   const d = await setup();
   d.core('connected');
   d.list(list(1));
-  assert.match(d.image('1,0'), /WORKING/);
+  assert.match(d.image('1,0'), BACK.working);
   d.core('unavailable');
-  assert.match(d.image('1,0'), /Thread 1.*UNKNOWN/);
+  assert.match(d.image('1,0'), BACK.unknown);
+  assert.match(d.image('1,0'), />Thread 1</);
   assert.match(d.image('2,3'), />!</);
   d.core('connected');
-  assert.match(d.image('1,0'), /WORKING/);
+  assert.match(d.image('1,0'), BACK.working);
   assert.doesNotMatch(d.image('2,3'), />!</);
 });
 
@@ -145,9 +149,90 @@ test('which sessions get a button, and their state', () => {
 
 test('titles fit on two lines', () => {
   assert.deepEqual(wrap('ping'), ['ping']);
-  assert.deepEqual(wrap('Stream Deck app with Agent Relay'), ['Stream Deck', 'app with Age…']);
-  assert.deepEqual(wrap('Supercalifragilistic'), ['Supercalifrag', 'ilistic']);
+  assert.deepEqual(wrap('Fix login redirect loop on Safari'), ['Fix login', 'redirect loo…']);
+  assert.deepEqual(wrap('Internationalization'), ['Internationali-', 'zation']);
   assert.deepEqual(wrap('a\u202eb\nc'), ['a b c']);
+  assert.equal(wrap('日本語のとても長いタイトルです').length, 2);
+  assert.ok(wrap('🚀'.repeat(40)).every((line) => line.isWellFormed()));
+});
+
+const NOW = 1_800_000_000_000;
+const draw = (state, { minutes = 0, kind = 'codex', question = false, ...more } = {}) => {
+  const [row] = rows([session(1, state, { target: { kind, id: 'x' }, updated_at_ms: NOW - minutes * 60_000 })]);
+  return card({ row: { ...row, question }, now: NOW, ...more });
+};
+const lit = (image) => image.match(/stroke-opacity="1"/g)?.length ?? 0;
+
+test('the edge fills up in an hour, and the time is written out', () => {
+  const at = (minutes) => [lit(draw('idle', { minutes })), draw('idle', { minutes }).match(/>(now|\d+[mhd])</)[1]];
+  assert.deepEqual([0, 3, 18, 59, 60, 1500].map(at), [[0, 'now'], [1, '3m'], [4, '18m'], [12, '59m'], [12, '1h'], [12, '1d']]);
+  assert.deepEqual(at(-5), [0, 'now'], 'a clock that is a little off');
+  const [row] = rows([session(1, 'idle', { updated_at_ms: undefined })]);
+  assert.doesNotMatch(card({ row }), />(now|\d+[mhd])</);
+});
+
+test('only sessions that work or need the person move, and every state looks different', () => {
+  const moving = (state, more) => draw(state, { step: 1, ...more }) !== draw(state, { step: 2, ...more });
+  assert.ok(moving('working') && moving('in_progress'));
+  assert.ok(moving('needs_input') && moving('waiting_for_approval') && moving('idle', { question: true }));
+  assert.ok(!moving('idle') && !moving('done') && !moving('failed') && !moving('x'));
+  assert.equal(draw('needs_input', { step: 0 }), draw('needs_input', { step: 8 }), 'the pulse repeats');
+  for (let step = 0; step < 8; step++) {
+    const [first, second] = [...draw('needs_input', { minutes: 3, step }).matchAll(/stroke-opacity="([\d.]+)"/g)].map((m) => Number(m[1]));
+    assert.ok(first >= 2 * second, 'the time stays readable');
+  }
+  const states = ['working', 'in_progress', 'waiting_for_approval', 'needs_input', 'idle', 'done', 'failed', 'interrupted', 'x'];
+  // Without colors, too.
+  const plain = (image) => image.replace(/#[0-9a-f]{6}/g, '');
+  assert.equal(new Set([...states.map((state) => plain(draw(state))), plain(draw('idle', { question: true }))]).size, 10);
+  for (const image of [draw('waiting_for_approval'), draw('needs_input'), draw('working', { question: true })])
+    assert.match(image, BACK.needsYou);
+});
+
+test('a finished turn is the person\'s for an hour, or until they open the session', async () => {
+  assert.match(draw('idle', { minutes: 59 }), BACK.needsYou);
+  assert.match(draw('idle', { minutes: 60 }), BACK.quiet);
+  const d = await setup();
+  const now = (state) => [session(1, state, { updated_at_ms: Date.now() })];
+  d.core('connected');
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.needsYou);
+  await sleep(460);
+  d.refusal = 'No window';
+  await d.deck.event({ event: 'keyDown', context: '1,0' });
+  assert.match(d.image('1,0'), BACK.needsYou, 'it did not open');
+  d.refusal = undefined;
+  await d.deck.event({ event: 'keyDown', context: '1,0' });
+  assert.match(d.image('1,0'), BACK.quiet);
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.quiet);
+  d.list(now('working'));
+  d.list(now('idle'));
+  assert.match(d.image('1,0'), BACK.needsYou, 'another turn');
+});
+
+test('a working button is sent again as its light moves; the others are not', async () => {
+  const d = await setup();
+  d.core('connected');
+  d.list([session(1), session(2, 'idle')]);
+  const before = d.sent.length;
+  await sleep(1_100);
+  const again = d.sent.slice(before).map((message) => message.context);
+  assert.ok(again.length >= 1 && again.length <= 3);
+  assert.deepEqual([...new Set(again)], ['1,0']);
+});
+
+test('logos', () => {
+  const place = { x: 17, y: 17, size: 56 };
+  assert.equal(logo('claude-terminal', place), logo('claude', place));
+  for (const kind of ['grokbot', 'acme', '__proto__', '../logos']) assert.equal(logo(kind, place), undefined);
+  assert.match(draw('working', { kind: 'acme-coder' }), />Ac</);
+  for (const file of fs.readdirSync(new URL('../src/logos/', import.meta.url)).filter((name) => name.endsWith('.svg'))) {
+    const image = logo(file.slice(0, -4), place);
+    // The Stream Deck app leaves these out.
+    assert.doesNotMatch(image, /<svg|<\/svg|currentColor|NaN|undefined/, file);
+    assert.equal(image.match(/<g\b/g).length, image.match(/<\/g>/g).length, file);
+  }
 });
 
 test('only a link to exactly the session is opened', async () => {
