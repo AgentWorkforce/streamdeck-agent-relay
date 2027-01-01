@@ -31,7 +31,7 @@ async function setup({ saved, places } = {}) {
     sessions: undefined,
     onSessions: (listener) => listeners.sessions.push(listener),
     onCore: (listener) => listeners.core.push(listener),
-    navigation: async (target) => ((watcher.asked = target), { action: 'unavailable' }),
+    surfaces: async (target) => ((watcher.asked = target), { surfaces: [], running: null }),
   };
   const d = { sent: [], saves: [], watcher };
   d.core = (state) => ((watcher.core = { state }), listeners.core.forEach((listener) => listener(watcher.core)));
@@ -117,7 +117,7 @@ test('a press asks Relay about exactly that session and shows a refusal', async 
   await d.deck.event({ event: 'keyDown', context: '1,1' });
   assert.deepEqual(d.watcher.asked, { kind: 'claude-terminal', id: 's2' });
   assert.match(d.image('1,1'), /NO WINDOW/);
-  d.watcher.navigation = async () => Promise.reject(new Error('gone'));
+  d.watcher.surfaces = async () => Promise.reject(new Error('gone'));
   await d.deck.event({ event: 'keyDown', context: '1,1' });
   assert.deepEqual(d.sent.at(-1), { event: 'showAlert', context: '1,1' });
 });
@@ -136,6 +136,9 @@ test('which sessions get a button, and their state', () => {
   old.work_status.stale = true;
   assert.deepEqual(keys([loaded, session(2, 'idle', { running: false }), session(3, null)]), ['claude-terminal:s3']);
   assert.deepEqual(keys([session(1, 'idle', { running: undefined })]), ['claude-terminal:s1'], 'an older core');
+  const thread = (running) => session(4, 'unknown', { target: { kind: 'codex', id: 'c' }, live: false, running });
+  assert.deepEqual(keys([thread(true), thread(false)]), [], 'an old Codex thread, from an older core and a current one');
+  assert.deepEqual(keys([{ ...old, running: false }], () => true), [], 'one that ended gives up its button');
   assert.deepEqual(keys([old]), []);
   assert.deepEqual(keys([old], () => true), ['claude-terminal:s1']);
   assert.equal(rows([session(1, 'needs_input')])[0].status, 'Needs input');
@@ -150,28 +153,80 @@ test('titles fit on two lines', () => {
   assert.deepEqual(wrap('a\u202eb\nc'), ['a b c']);
 });
 
-test('only a link to exactly the session is opened', async () => {
-  const opened = [];
-  const go = (kind, plan, claudeProcess = async () => undefined) =>
-    navigate({ kind, id: 's1' }, plan, {
-      open: async (app, url) => opened.push(url),
-      focus: async (args) => args.join(' '),
-      claudeProcess,
-    });
-  const link = (url) => ({ action: 'open_link', url });
-  assert.equal(await go('codex', link('codex://threads/s1')), undefined);
-  assert.equal(await go('codex', link('codex://threads/s2')), 'Unavailable');
-  assert.equal(await go('claude-desktop', link('claude://code/continue?session=local_a-1')), undefined);
-  assert.equal(await go('claude-desktop', link('https://example.com')), 'Unavailable');
-  assert.equal(opened.length, 2);
-  assert.equal(await go('codex', { action: 'focus_terminal' }), 'In terminal');
-  assert.equal(await go('claude-terminal', { action: 'unavailable' }), 'No window');
+/** Presses a button for session `s1`, whose surfaces are these. */
+async function press(kind, surfaces, claudeProcess = async () => undefined) {
+  const did = { opened: [], focused: [] };
+  did.notice = await navigate({ kind, id: 's1' }, { surfaces, running: null }, {
+    open: async (app, url) => did.opened.push([app, url]),
+    focus: async (args) => (did.focused.push(args), 'Focused'),
+    claudeProcess,
+  });
+  return did;
+}
+const surface = (kind, more) => ({ kind, label: kind, available: true, ...more });
+const refused = (kind, reason) => surface(kind, { available: false, reason, detail: 'A sentence.' });
 
+test('only a link to exactly the session is opened', async () => {
+  const CODEX = 'com.openai.codex';
+  const CLAUDE = 'com.anthropic.claudefordesktop';
+  for (const kind of ['focus', 'app']) {
+    const link = async (session, url) => press(session, [surface(kind, { url })]);
+    for (const [app, session, url] of [
+      [CODEX, 'codex', 'codex://threads/s1'],
+      [CLAUDE, 'claude-terminal', 'claude://code/continue?session=local_a-1'],
+      [CLAUDE, 'claude-terminal', 'claude://resume?session=s1'],
+    ])
+      assert.deepEqual(await link(session, url), { opened: [[app, url]], focused: [], notice: undefined });
+    for (const [session, url] of [
+      ['codex', 'codex://threads/s2'],
+      ['claude-terminal', 'claude://resume?session=s2'],
+      ['claude-terminal', 'https://example.com'],
+      ['grok', 'codex://threads/s1'],
+    ])
+      assert.deepEqual(await link(session, url), { opened: [], focused: [], notice: 'Unavailable' });
+  }
+});
+
+test('the open window comes before the app, and the app only when there is no window', async () => {
+  const app = surface('app', { url: 'codex://threads/s1' });
+  const inTerminal = surface('focus', { focus: { runtime: 'codex-terminal', pid: 9, process_start: 1, tty: null } });
+  assert.deepEqual(await press('codex', [app, inTerminal]), { opened: [], focused: [], notice: 'In terminal' });
+  assert.equal((await press('codex', [refused('focus', 'unknown'), app])).opened.length, 1);
+});
+
+test('when nothing can open, the button says why', async () => {
+  const notice = async (...surfaces) => (await press('codex', surfaces)).notice;
+  assert.equal(await notice(refused('focus', 'unknown'), refused('app', 'in_use')), 'No window');
+  assert.equal(await notice(refused('app', 'in_use'), refused('terminal', 'in_use')), 'In use');
+  assert.equal(await notice(refused('app', 'ended'), refused('terminal', 'ended')), 'Ended');
+  assert.equal(await notice(refused('terminal', 'remote'), surface('web', { url: 'https://example.com' })), 'In the cloud');
+  assert.equal(await notice(refused('terminal', 'other_computer')), 'Elsewhere');
+  assert.equal(await notice(refused('terminal', 'not_installed')), 'Not installed');
+  assert.equal(await notice(refused('terminal', 'no_resume')), 'No app');
+  assert.equal(await notice(refused('app', 'no_resume'), surface('terminal', { command: {} })), 'In terminal');
+  assert.equal(await notice(refused('app', 'a_new_reason')), 'Unavailable');
+  assert.equal(await notice(), 'Unavailable');
+});
+
+test('a Claude terminal is focused only while it is the process Relay named', async () => {
   const started = Date.UTC(2026, 11, 28, 19, 26, 41) * 1000;
   const claude = { sessionId: 's1', pid: 9, startedAt: 5, procStart: 'Mon Dec 28 19:26:41 2026' };
-  const terminal = (process_start) => ({ action: 'focus_terminal', pid: 9, process_start });
-  assert.equal(await go('claude-terminal', terminal(started + 90_285), async () => claude), 'Unavailable');
-  assert.equal(await go('claude-terminal', terminal(started + 2e6), async () => claude), 'Stale');
+  const go = (more, record = claude) =>
+    press(
+      'claude-terminal',
+      [
+        surface('focus', {
+          focus: { runtime: 'claude-terminal', pid: 9, process_start: started + 90_285, tty: '/dev/ttys004', ...more },
+        }),
+        refused('app', 'in_use'),
+      ],
+      async () => record
+    );
+  assert.deepEqual(await go(), { opened: [], focused: [['s1', '9', '5', '/dev/ttys004']], notice: undefined });
+  assert.deepEqual((await go({ tty: null })).focused, [['s1', '9', '5', '']]);
+  assert.deepEqual(await go({ process_start: started + 2e6 }), { opened: [], focused: [], notice: 'Stale' });
+  assert.equal((await go({}, { ...claude, sessionId: 's2' })).notice, 'Stale');
+  assert.equal((await press('claude-terminal', [surface('focus')])).notice, 'Unavailable');
 });
 
 test('the focus helper runs even when unpacked without its permission', async (t) => {

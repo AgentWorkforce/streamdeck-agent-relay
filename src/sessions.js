@@ -28,7 +28,8 @@ const toolName = (kind) =>
  */
 export function rows(sessions, shown = () => false) {
   return sessions
-    // Older cores leave `running` out; only `false` means it ended.
+    // Only `false` means that nothing runs it here, as for old Codex threads.
+    // Older cores leave it out, or say `true` for those threads; see `worth`.
     .filter((session) => session.running !== false)
     .map((session) => {
       const work = session.work_status;
